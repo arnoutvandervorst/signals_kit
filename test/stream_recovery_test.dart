@@ -213,6 +213,70 @@ void main() {
     });
   });
 
+  group('without a heartbeat interval', () {
+    ({StreamRecoveryController controller, int Function() builds, void Function() cleanup}) plain() {
+      final controller = StreamRecoveryController(name: 'test');
+      var builds = 0;
+      final stream = controller.watch<int>(() {
+        builds++;
+        return const Stream<int>.empty();
+      });
+      final unsubscribe = stream.subscribe((_) {});
+      return (
+        controller: controller,
+        builds: () => builds,
+        cleanup: () {
+          unsubscribe();
+          controller.dispose();
+          stream.dispose();
+        },
+      );
+    }
+
+    test('a healthy stream is never opened again: every reopening is billed', () {
+      fakeAsync((async) {
+        final h = plain();
+        h.controller.observe(const AsyncData<int>(1));
+        async.elapse(const Duration(hours: 1));
+        expect(h.builds(), 1);
+        h.cleanup();
+      });
+    });
+
+    test('a denied stream is opened again once after 5 minutes', () {
+      fakeAsync((async) {
+        final h = plain();
+        h.controller.observe(errorState(fatal()));
+        async.elapse(const Duration(minutes: 5));
+        expect(h.builds(), 2);
+        async.elapse(const Duration(hours: 1));
+        expect(h.builds(), 2, reason: 'no new error, no new attempt');
+        h.cleanup();
+      });
+    });
+
+    test('a healthy sibling on the same controller does not strand a failed stream', () {
+      fakeAsync((async) {
+        final h = plain();
+        h.controller.observe(errorState(retryable()));
+        h.controller.observe(const AsyncData<int>(1));
+        async.elapse(const Duration(minutes: 5));
+        expect(h.builds(), 2);
+        h.cleanup();
+      });
+    });
+
+    test('dispose leaves no timer, nor does an error after it', () {
+      fakeAsync((async) {
+        final h = plain();
+        h.controller.observe(errorState(fatal()));
+        h.cleanup();
+        h.controller.observe(errorState(fatal()));
+        expect(async.pendingTimers, isEmpty);
+      });
+    });
+  });
+
   group('refresh', () {
     test('rebuilds immediately and cancels a pending retry', () {
       fakeAsync((async) {

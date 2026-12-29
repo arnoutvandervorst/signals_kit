@@ -2,6 +2,7 @@ import 'package:cloud_firestore/cloud_firestore.dart';
 import 'package:signals_flutter/signals_flutter.dart';
 import 'package:signals_kit/src/firestore_snapshots.dart';
 import 'package:signals_kit/src/has_id.dart';
+import 'package:signals_kit/src/kit_log.dart';
 import 'package:signals_kit/src/stream_recovery.dart';
 
 const kPageSize = 20;
@@ -120,7 +121,7 @@ class PageState<T extends HasId> {
     //* A full window means there may be more; a short one means the query is
     //* exhausted at this limit. With a frozen tail, exhaustion is owned by
     //* the tail fetches instead once any have run.
-    if (_tail.isEmpty) {
+    if (_tailPageIndex == 0) {
       hasMore.value = docs.length >= _limit.value;
     }
     isFetching.value = false;
@@ -133,7 +134,7 @@ class PageState<T extends HasId> {
   //* Deletions bridge nothing: a deleted doc refills the window from below
   //* (no new ids at the top), so arrivals == 0 and it vanishes correctly.
   void _bridgeSlideOuts(List<T> newHead) {
-    if (liveness != PageLiveness.firstPageOnly || _tail.isEmpty || _head.isEmpty) {
+    if (liveness != PageLiveness.firstPageOnly || _tailPageIndex == 0 || _head.isEmpty) {
       return;
     }
 
@@ -210,6 +211,11 @@ class PageState<T extends HasId> {
       _tail.addAll(page);
       _recompose();
       hasMore.value = page.length >= kPageSize;
+    } catch (error, stackTrace) {
+      //* Reported here: a list calls this from its scroll listener, where
+      //* nobody catches. [hasMore] stays, so the next scroll tries again.
+      SignalsKitLog.error('PageState older page failed: $error');
+      SignalsKitLog.exception('PageState older page failed', error, stackTrace);
     } finally {
       if (!_isDisposed) {
         isFetching.value = false;
@@ -224,6 +230,16 @@ class PageState<T extends HasId> {
     if (_head.isEmpty) return null;
     final snapshot = await query!.limit(_head.length).get();
     return snapshot.docs.isEmpty ? null : snapshot.docs.last;
+  }
+
+  /// Takes the item with [id] out of the list at once, for a delete the caller
+  /// also writes to Firestore. Setting [items] is not enough for that: a
+  /// frozen older page would bring the item back at the next emission.
+  void remove(String id) {
+    if (_isDisposed) return;
+    _head = [for (final item in _head) if (item.id != id) item];
+    _tail.removeWhere((item) => item.id == id);
+    items.value = [for (final item in items.value) if (item.id != id) item];
   }
 
   /// Disposes the pagination signals and the realtime subscription.

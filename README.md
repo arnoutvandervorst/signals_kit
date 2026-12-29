@@ -5,7 +5,7 @@ fix lands once.
 
 - `LoadPhase` (`lib/src/load_phase.dart`): loading / error / missing / ready for a document-backed state.
 - `ActionPhase`, `PendingActions<K>` (`action_phase.dart`): an action that waits for the backend, once per key.
-- `StreamRecovery` (`stream_recovery.dart`): a Firestore stream that comes back after an error.
+- `StreamRecoveryController` (`stream_recovery.dart`): a Firestore stream that comes back after an error. `heartbeatInterval` also opens healthy streams again, for a query on the clock.
 - `PageState<T extends HasId>` (`page_state.dart`): a paged list with a live first page.
 - `guardedFutureSignal`, `disposeFutureSignal`, `Signal.setIfAlive`: no write into a disposed signal.
 - Snapshot helpers (`firestore_snapshots.dart`): `mapToList`, `mapToStream`, `mapToElement`.
